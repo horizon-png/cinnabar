@@ -103,8 +103,11 @@ ImageMagick and `dotnet tool install --global wix --version 5.0.2`, followed by
 Windows payloads also install Microsoft's `dxcompiler.dll` beside `cinnabar.exe`; DX12 compiles
 shaders with it instead of the much slower FXC. `packaging/windows/fetch-dxc.ps1` downloads the
 release that `packaging/windows/dxc.json` pins, caches it under `.local/downloads`, and installs the
-library only when both the archive and the library match their pinned SHA-256; `make play` runs it
-for development builds. The client uses only that copy and falls back to FXC, logging why, when it
+libraries for `-Architecture` (`x64` or `arm64`, or the host when omitted) only when the archive
+and each library match their pinned SHA-256. ARM64 also installs `dxil.dll` from `bin/arm64`.
+`make play` runs it for development builds. `.github/workflows/windows-arm64-xelite.yml` packages
+a portable Windows ARM64 zip for Snapdragon X Elite; that zip is not an update-manifest platform.
+The client uses only that copy and falls back to FXC, logging why, when it
 is missing or fails to load. Intel drivers older than the `24.x` branch, which lose the device on
 DXC's output, and `WGPU_DX12_COMPILER=fxc` also select FXC.
 

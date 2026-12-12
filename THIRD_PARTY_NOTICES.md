@@ -132,9 +132,10 @@ No license is asserted here for these faces.
 ## DirectX Shader Compiler
 
 - Source: https://github.com/microsoft/DirectXShaderCompiler
-- File: `dxcompiler.dll` (x64), installed beside `cinnabar.exe` by the Windows packages and
-  `make play`; used unmodified. The release archive, its directory and the SHA-256 of both the
-  archive and the library are pinned in `packaging/windows/dxc.json`.
+- Files: `dxcompiler.dll` (x64 and ARM64) and, on ARM64, `dxil.dll`, installed beside
+  `cinnabar.exe` by the Windows packages and `make play`; used unmodified. The release archive,
+  the per-architecture directories and the SHA-256 of the archive and each library are pinned in
+  `packaging/windows/dxc.json`.
 - License: University of Illinois/NCSA Open Source License (LLVM Release License). The release
   notes apply it to every packaged file except `d3d12shader.h`, which Cinnabar does not ship.
 - Copyright: Copyright (c) 2003-2015 University of Illinois at Urbana-Champaign; LLVM Team.
