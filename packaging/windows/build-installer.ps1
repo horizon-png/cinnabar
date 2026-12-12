@@ -1,9 +1,17 @@
 # Builds the Windows payload, per-user and per-machine MSIs and the self-contained setup EXE.
 # Requires WiX v5, WixToolset.BootstrapperApplications.wixext v5, and ImageMagick.
-# Usage: build-installer.ps1 [-Out <dir>].
+# -Architecture selects the WiX arch and the DXC binaries (host architecture when omitted).
+# -PayloadOnly stages that payload, including asInvoker manifests, and does not build an installer.
+# Usage: build-installer.ps1 [-Out <dir>] [-Architecture x64|arm64] [-PayloadOnly].
 param([string]$Out = ".local/dist/windows-release", [string]$Binaries = "",
-      [string]$Root = (Join-Path $PSScriptRoot "../.."))
+      [string]$Root = (Join-Path $PSScriptRoot "../.."),
+      [string]$Architecture = "",
+      [switch]$PayloadOnly)
 $ErrorActionPreference = "Stop"
+if (-not $Architecture) {
+    $Architecture = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "x64" }
+}
+if ($Architecture -notin @("x64", "arm64")) { throw "Architecture must be x64 or arm64" }
 $root = (Resolve-Path -LiteralPath $Root).Path
 $release = if ($Binaries) { (Resolve-Path -LiteralPath $Binaries).Path } else { Join-Path $root "target/release" }
 $runtimeNames = @(Get-Content -LiteralPath (Join-Path $root "packaging/common/runtime-binaries.txt") | ForEach-Object {
@@ -29,7 +37,7 @@ $kit = Join-Path $resources "prep-kit"
 New-Item -ItemType Directory -Force (Join-Path $resources "assets"), (Join-Path $resources "licenses"), (Join-Path $resources "fonts") | Out-Null
 foreach ($name in $runtimeNames) { Copy-Item (Join-Path $release $name) $payload }
 # DX12 compiles shaders with this DXC beside the client; without it the client falls back to FXC.
-& (Join-Path $PSScriptRoot "fetch-dxc.ps1") -Root $root -Out $payload
+& (Join-Path $PSScriptRoot "fetch-dxc.ps1") -Root $root -Out $payload -Architecture $Architecture
 & (Join-Path $PSScriptRoot "stage-prep-kit.ps1") -Root $root -Kit $kit -Assetc (Join-Path $release "assetc.exe")
 Copy-Item (Join-Path $root "crates/assets/data/block-physics-v2259.bin") (Join-Path $resources "assets")
 Copy-Item (Join-Path $root "THIRD_PARTY_NOTICES.md") (Join-Path $resources "assets")
@@ -40,6 +48,13 @@ $font = Join-Path $root "assets/fonts/$($fontSource.font_file)"
 if (-not (Test-Path $font)) { throw "missing $font" }
 Copy-Item $font (Join-Path $resources "fonts")
 
+$signPaths = @($runtimeNames | ForEach-Object { Join-Path $payload $_ }) + @(Join-Path $kit "bin/assetc.exe")
+if ($PayloadOnly) {
+    & (Join-Path $PSScriptRoot "execution-level.ps1") -Executable $signPaths -Embed
+    Write-Output $payload
+    return
+}
+
 $icon = Join-Path $outPath "cinnabar.ico"
 magick -background none -density 384 (Join-Path $PSScriptRoot "../icons/cinnabar.svg") -define icon:auto-resize=256,128,64,48,32,16 $icon
 if ($LASTEXITCODE -ne 0) { throw "icon rendering failed" }
@@ -47,8 +62,6 @@ $logo = Join-Path $outPath "cinnabar.png"
 magick -background none (Join-Path $PSScriptRoot "../icons/cinnabar.svg") -resize 64x64 $logo
 if ($LASTEXITCODE -ne 0) { throw "logo rendering failed" }
 & (Join-Path $PSScriptRoot "set-executable-icon.ps1") -Executable (Join-Path $payload "cinnabar.exe") -Icon $icon
-
-$signPaths = @($runtimeNames | ForEach-Object { Join-Path $payload $_ }) + @(Join-Path $kit "bin/assetc.exe")
 & (Join-Path $PSScriptRoot "execution-level.ps1") -Executable $signPaths -Embed
 & (Join-Path $PSScriptRoot "sign.ps1") -Path $signPaths
 $install = (Get-Content -Raw (Join-Path $PSScriptRoot "../release-assets.json") | ConvertFrom-Json).windows_install
@@ -59,10 +72,10 @@ $perUser = $sourceAssets.PSObject.Properties.Name -contains "update_platforms" -
     $sourceAssets.update_platforms.PSObject.Properties.Name -contains "windows"
 $scope = if ($perUser) { "perUser" } else { "perMachine" }
 $bundleCode = if ($perUser) { $install.bundle_upgrade_code } else { $install.machine_bundle_upgrade_code }
-$msi = Join-Path $outPath "Cinnabar-$version-x64.msi"
-$machineMsi = Join-Path $outPath "Cinnabar-$version-x64-machine.msi"
+$msi = Join-Path $outPath "Cinnabar-$version-$Architecture.msi"
+$machineMsi = Join-Path $outPath "Cinnabar-$version-$Architecture-machine.msi"
 foreach ($package in @(@{ Scope = $scope; Out = $msi }, @{ Scope = "perMachine"; Out = $machineMsi })) {
-    wix build -arch x64 -d Version=$version -d Payload=$payload -d Icon=$icon -d "Scope=$($package.Scope)" `
+    wix build -arch $Architecture -d Version=$version -d Payload=$payload -d Icon=$icon -d "Scope=$($package.Scope)" `
         -d "InstallParent=$($install.parent)" -d "InstallFolder=$($install.folder)" `
         -d "UserKey=$($install.user_key)" -d "UserFolderValue=$($install.user_folder_value)" `
         -d "UserUpgradeCode=$($install.upgrade_code)" -d "MachineUpgradeCode=$($install.machine_upgrade_code)" `
@@ -70,8 +83,8 @@ foreach ($package in @(@{ Scope = $scope; Out = $msi }, @{ Scope = "perMachine";
     if ($LASTEXITCODE -ne 0) { throw "wix build failed for $($package.Scope)" }
     & (Join-Path $PSScriptRoot "sign.ps1") -Path $package.Out
 }
-$setup = Join-Path $outPath "Cinnabar-$version-x64-setup.exe"
-wix build -arch x64 -ext WixToolset.BootstrapperApplications.wixext -d Version=$version -d Msi=$msi -d Icon=$icon -d Logo=$logo -d "BundleUpgradeCode=$bundleCode" -o $setup (Join-Path $PSScriptRoot "setup.wxs")
+$setup = Join-Path $outPath "Cinnabar-$version-$Architecture-setup.exe"
+wix build -arch $Architecture -ext WixToolset.BootstrapperApplications.wixext -d Version=$version -d Msi=$msi -d Icon=$icon -d Logo=$logo -d "BundleUpgradeCode=$bundleCode" -o $setup (Join-Path $PSScriptRoot "setup.wxs")
 if ($LASTEXITCODE -ne 0) { throw "setup bundle build failed" }
 & (Join-Path $PSScriptRoot "execution-level.ps1") -Executable $setup
 $engine = Join-Path $outPath "setup-engine.exe"

@@ -5,9 +5,14 @@ if (-not $Mt) {
     $tool = Get-Command mt.exe -ErrorAction SilentlyContinue
     if ($tool) { $Mt = $tool.Source } else {
         $sdk = Join-Path ${env:ProgramFiles(x86)} "Windows Kits/10/bin"
-        $tool = Get-ChildItem -LiteralPath $sdk -Filter mt.exe -Recurse |
-            Where-Object { $_.Directory.Name -eq "x64" } |
-            Sort-Object FullName -Descending | Select-Object -First 1
+        # The SDK ships one mt.exe per architecture. x64 hosts keep the newest x64 copy.
+        $preferred = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { @("arm64", "x64") } else { @("x64", "arm64") }
+        foreach ($arch in $preferred) {
+            $tool = Get-ChildItem -LiteralPath $sdk -Filter mt.exe -Recurse -ErrorAction SilentlyContinue |
+                Where-Object { $_.Directory.Name -eq $arch } |
+                Sort-Object FullName -Descending | Select-Object -First 1
+            if ($tool) { break }
+        }
         if (-not $tool) { throw "Windows SDK mt.exe is required" }
         $Mt = $tool.FullName
     }
