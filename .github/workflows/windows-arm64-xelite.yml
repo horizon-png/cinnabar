@@ -168,6 +168,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          # The image's ImageMagick cannot render the SVG icon (its rsvg delegate is missing).
+          choco install imagemagick --no-progress -y
+          if ($LASTEXITCODE -ne 0) { throw "choco install imagemagick failed" }
+          $magick = Get-ChildItem "$env:ProgramFiles\ImageMagick*" -Directory | Select-Object -First 1
+          if (-not $magick) { throw "ImageMagick install directory not found" }
+          $env:PATH = "$($magick.FullName);$env:PATH"
           dotnet tool install --global wix --version 5.0.2
           $tools = Join-Path $env:USERPROFILE ".dotnet\tools"
           $env:PATH = "$tools;$env:PATH"
